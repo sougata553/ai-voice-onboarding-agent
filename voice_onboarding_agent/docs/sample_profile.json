@@ -1,0 +1,44 @@
+
+{
+  "status": "finalized",
+  "profile": {
+    "name": "Rahul",
+    "surname": "Sharma",
+    "location": "Mumbai",
+    "address": null,
+    "profession": "Software Engineer",
+    "education": "Bachelors",
+    "university": null,
+    "hobbies": [
+      "Music",
+      "Traveling"
+    ],
+    "lookingFor": "Long-term Relationship",
+    "drinking": null,
+    "smoking": "No",
+    "workout": "Often",
+    "personalityType": [
+      "Creative",
+      "Curious"
+    ],
+    "introduction": null
+  },
+  "evidence": {
+    "name": "My name is Rahul Sharma.",
+    "surname": "My name is Rahul Sharma.",
+    "location": "I live in Mumbai.",
+    "profession": "I am a software engineer.",
+    "education": "I completed my Bachelors.",
+    "hobbies": "I enjoy music and traveling.",
+    "lookingFor": "I want a long-term relationship.",
+    "smoking": "I never smoke.",
+    "workout": "I work out often.",
+    "personalityType": "I am creative and curious."
+  },
+  "skipped_fields": [
+    "drinking"
+  ],
+  "needs_review": [],
+  "session_id": "synthetic_example_001",
+  "confirmed_at": "2026-12-13T10:30:00+00:00"
+}

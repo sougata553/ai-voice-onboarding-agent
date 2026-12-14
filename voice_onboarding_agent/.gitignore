@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+
+.venv/
+__pycache__/
+*.pyc
+
+outputs/
+logs/
+*.log
+*.tmp
+
+.pytest_cache/
+.coverage
+
+*_backup.py

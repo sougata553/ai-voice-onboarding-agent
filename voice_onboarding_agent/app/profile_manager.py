@@ -12,6 +12,19 @@ from app.validate_profile import validate_profile
 
 
 FIELD_LABELS = {
+    "age": "Self-reported age",
+    "heightCm": "Height in centimetres",
+    "gender": "Gender",
+    "interestedIn": "Interested in dating",
+    "preferredAgeMin": "Minimum partner age",
+    "preferredAgeMax": "Maximum partner age",
+    "relationshipHistory": "Relationship history",
+    "partnerQualities": "Partner qualities",
+    "relationshipValues": "Relationship values",
+    "partnerLifestylePreferences": "Preferred partner lifestyle",
+    "religiousBeliefs": "Religion or spirituality",
+    "interfaithPreference": "Interfaith dating",
+    "dealBreakers": "Boundaries and deal-breakers",
     "name": "First name",
     "surname": "Surname",
     "location": "Location",
@@ -169,6 +182,9 @@ class ProfileManager:
             raise ValueError(
                 "; ".join(errors)
             )
+
+        if self.draft["profile"].get("age") is not None and not self.draft["evidence"].get("age"):
+            raise ValueError("Age evidence required")
 
         final_data = copy.deepcopy(
             self.draft

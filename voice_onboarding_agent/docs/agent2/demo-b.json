@@ -1,0 +1,29 @@
+{
+  "status": "finalized",
+  "confirmed_at": "2026-01-01T00:00:00+00:00",
+  "session_id": "synthetic-1",
+  "profile": {
+    "age": 27,
+    "gender": "woman",
+    "interestedIn": "men",
+    "preferredAgeMin": 23,
+    "preferredAgeMax": 33,
+    "location": "Pune",
+    "hobbies": [
+      "Travel",
+      "Music"
+    ],
+    "relationshipValues": "Trust, respect",
+    "partnerQualities": "Kind",
+    "personalityType": [
+      "Kind",
+      "Creative"
+    ],
+    "lookingFor": "Long-term Relationship",
+    "smoking": "No",
+    "workout": "Often"
+  },
+  "evidence": {
+    "age": "27"
+  }
+}

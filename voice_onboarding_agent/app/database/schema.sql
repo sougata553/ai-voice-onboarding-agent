@@ -1,0 +1,75 @@
+CREATE TABLE IF NOT EXISTS profiles (
+ uid TEXT PRIMARY KEY, version INTEGER NOT NULL, confirmed_at TEXT NOT NULL,
+ digest TEXT NOT NULL, data TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+ eligible INTEGER NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS consent (
+ uid TEXT PRIMARY KEY REFERENCES profiles ON DELETE CASCADE,
+ indexing INTEGER NOT NULL, matching INTEGER NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS preferences (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE, topic TEXT, data TEXT NOT NULL,
+ PRIMARY KEY(uid, topic)
+);
+CREATE TABLE IF NOT EXISTS boundaries (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE, topic TEXT, value TEXT NOT NULL,
+ PRIMARY KEY(uid, topic)
+);
+CREATE TABLE IF NOT EXISTS documents (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE, kind TEXT, content TEXT NOT NULL,
+ metadata TEXT NOT NULL, digest TEXT NOT NULL, embedding VECTOR NOT NULL,
+ PRIMARY KEY(uid, kind)
+);
+CREATE TABLE IF NOT EXISTS sessions (
+ uid TEXT PRIMARY KEY REFERENCES profiles ON DELETE CASCADE,
+ state TEXT NOT NULL, pending TEXT, draft TEXT, turns INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS history (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE, topic TEXT, question TEXT,
+ outcome TEXT, updated TEXT, PRIMARY KEY(uid,topic)
+);
+CREATE TABLE IF NOT EXISTS memories (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE, event TEXT PRIMARY KEY,
+ summary TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS blocks (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE, other TEXT REFERENCES profiles ON DELETE CASCADE,
+ PRIMARY KEY(uid,other)
+);
+CREATE TABLE IF NOT EXISTS compatibility (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE, other TEXT REFERENCES profiles ON DELETE CASCADE,
+ details TEXT NOT NULL, PRIMARY KEY(uid,other)
+);
+CREATE TABLE IF NOT EXISTS recommendations (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE, other TEXT REFERENCES profiles ON DELETE CASCADE,
+ token TEXT UNIQUE NOT NULL, result TEXT NOT NULL, PRIMARY KEY(uid,other)
+);
+CREATE INDEX IF NOT EXISTS memory_owner ON memories(uid,updated);
+
+CREATE TABLE IF NOT EXISTS interviews (
+ uid TEXT REFERENCES profiles ON DELETE CASCADE,
+ other TEXT REFERENCES profiles ON DELETE CASCADE,
+ preliminary REAL NOT NULL, topics TEXT NOT NULL,
+ answers TEXT NOT NULL DEFAULT '{}', state TEXT NOT NULL DEFAULT 'queued',
+ updated TEXT NOT NULL, PRIMARY KEY(uid,other), CHECK(uid<>other)
+);
+CREATE INDEX IF NOT EXISTS interview_other ON interviews(other);
+
+CREATE TABLE IF NOT EXISTS match_rooms (
+ room_id TEXT PRIMARY KEY,
+ user_a TEXT NOT NULL REFERENCES profiles ON DELETE CASCADE,
+ user_b TEXT NOT NULL REFERENCES profiles ON DELETE CASCADE,
+ score REAL NOT NULL,
+ state TEXT NOT NULL DEFAULT 'active',
+ created_at TEXT NOT NULL,
+ UNIQUE(user_a, user_b),
+ CHECK(user_a < user_b)
+);
+CREATE TABLE IF NOT EXISTS match_messages (
+ id TEXT PRIMARY KEY,
+ room_id TEXT NOT NULL REFERENCES match_rooms ON DELETE CASCADE,
+ sender TEXT NOT NULL REFERENCES profiles ON DELETE CASCADE,
+ body TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS match_messages_room ON match_messages(room_id, created_at);

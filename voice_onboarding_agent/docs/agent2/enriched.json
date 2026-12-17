@@ -1,0 +1,35 @@
+{
+  "communication": {
+    "preferenceKey": "communication",
+    "preferredValue": "daily calls",
+    "importance": "Medium",
+    "preferenceType": "SOFT_PREFERENCE",
+    "flexibility": "flexible",
+    "source": "Agent2",
+    "evidence": "daily calls",
+    "confirmed": true,
+    "updatedAt": "2026-12-16T13:23:12.106112+00:00"
+  },
+  "smoking": {
+    "preferenceKey": "smoking",
+    "preferredValue": "no",
+    "importance": "Medium",
+    "preferenceType": "HARD_FILTER",
+    "flexibility": "strict",
+    "source": "Agent2",
+    "evidence": "no",
+    "confirmed": true,
+    "updatedAt": "2026-12-16T13:23:12.105669+00:00"
+  },
+  "travelStyle": {
+    "preferenceKey": "travelStyle",
+    "preferredValue": "relaxed",
+    "importance": "Medium",
+    "preferenceType": "SOFT_PREFERENCE",
+    "flexibility": "flexible",
+    "source": "Agent2",
+    "evidence": "relaxed",
+    "confirmed": true,
+    "updatedAt": "2026-12-16T13:23:12.106081+00:00"
+  }
+}

@@ -70,6 +70,8 @@ class TestProfileManager(unittest.TestCase):
         self.manager = ProfileManager()
 
         self.draft = empty_profile()
+        self.draft["profile"]["age"] = 25
+        self.draft["evidence"]["age"] = "25"
 
         self.draft["profile"]["name"] = (
             "Rahul"

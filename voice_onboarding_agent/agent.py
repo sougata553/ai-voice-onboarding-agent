@@ -3,12 +3,14 @@ import asyncio
 import logging
 import os
 import re
+import sys
 
 from dotenv import load_dotenv
 
 from livekit.agents import (
     Agent,
     AgentServer,
+    room_io,
     AgentSession,
     JobContext,
     cli,
@@ -30,7 +32,10 @@ from app.language_manager import (
 )
 
 from app.profile_extractor import ProfileExtractor
-from app.profile_manager import ProfileManager
+from app.onboarding import Onboarding, SKIP
+from app.localized_prompts import message, spoken_prompt
+from app.progress import Progress
+from app.profile_manager import FIELD_LABELS, ProfileManager
 
 
 load_dotenv()
@@ -54,6 +59,15 @@ CONFIRM_COMMANDS = {
     "confirm my profile",
     "confirm profile",
 }
+
+
+def format_updates(updates):
+    parts = []
+    for field, value in updates:
+        label = FIELD_LABELS.get(field, field).lower()
+        display = ", ".join(map(str, value)) if isinstance(value, list) else str(value)
+        parts.append(f"your {label} to {display}")
+    return f"Okay, updated {', '.join(parts)}. " if parts else ""
 
 
 def normalize_command(text: str) -> str:
@@ -102,13 +116,16 @@ Final profile review commands are in English.
 
 class OnboardingAgent(Agent):
 
-    def __init__(self) -> None:
+    def __init__(self, progress=None) -> None:
+        self.progress = progress
 
         self.state = ConversationState()
 
         self.extractor = ProfileExtractor()
 
         self.profile_manager = ProfileManager()
+        self.flow = Onboarding()
+        self.turn_lock = asyncio.Lock()
 
         self.review_handle = None
 
@@ -153,11 +170,18 @@ class OnboardingAgent(Agent):
             "Starting onboarding conversation"
         )
 
+        if getattr(self, "progress", None):
+            saved = await asyncio.to_thread(self.progress.load)
+            if saved:
+                self.flow, language, review = saved
+                self.resumed = True
+                await self.change_language(language, llm.ChatContext())
+                prompt = message("review", language) if review else spoken_prompt(self.flow, language)
+                self.session.say(message("welcome", language) + " " + prompt, allow_interruptions=True)
+                return
+
         self.session.say(
-            "Hello! I am Simran, your onboarding "
-            "assistant. I would love to get to know "
-            "you better. You can skip any question. "
-            "May I know your name?",
+            "Hello, I am Simran, your onboarding agent. You can skip any questions. May I know your name?",
             allow_interruptions=True,
         )
 
@@ -202,43 +226,12 @@ class OnboardingAgent(Agent):
 
     async def review_profile(self):
 
-        logger.info(
-            "Starting structured profile extraction"
-        )
-
         self.profile_manager.invalidate_review()
-
         self.review_handle = None
-
-        # Take a snapshot of conversation history.
-        history = [
-            dict(item)
-            for item in self.state.history
-        ]
-
         try:
+            self.profile_manager.set_draft(self.flow.draft)
+            summary = self.profile_manager.build_summary()
 
-            # Run the blocking API request in a
-            # separate thread to avoid blocking
-            # the voice agent's event loop.
-            draft = await asyncio.to_thread(
-                self.extractor.extract,
-                history,
-            )
-
-            self.profile_manager.set_draft(
-                draft
-            )
-
-            summary = (
-                self.profile_manager.build_summary()
-            )
-
-            logger.info(
-                "Profile extraction completed"
-            )
-
-            # Read actual validated profile values.
             self.review_handle = self.session.say(
                 summary,
                 allow_interruptions=False,
@@ -260,7 +253,7 @@ class OnboardingAgent(Agent):
                 "profile again to retry."
             )
 
-    def confirm_profile(self):
+    async def confirm_profile(self):
 
         manager = self.profile_manager
 
@@ -297,7 +290,7 @@ class OnboardingAgent(Agent):
 
         try:
 
-            path = manager.confirm_and_export()
+            path = await asyncio.to_thread(manager.confirm_and_export)
 
             logger.info(
                 "Profile exported: %s",
@@ -329,6 +322,23 @@ class OnboardingAgent(Agent):
         new_message: llm.ChatMessage,
     ) -> None:
 
+        async with self.turn_lock:
+            try:
+                await self.process_turn(turn_ctx, new_message)
+            finally:
+                if self.progress and getattr(self, "stage", "onboarding") == "onboarding":
+                    try:
+                        if self.profile_manager.finalized or self.flow.stopped:
+                            await asyncio.to_thread(self.progress.clear)
+                        elif self.state.user_turns or getattr(self, 'resumed', False):
+                            await asyncio.to_thread(
+                                self.progress.save, self.flow, self.state.language,
+                                self.profile_manager.pending_confirmation,
+                            )
+                    except Exception:
+                        logger.exception("Could not update onboarding checkpoint")
+
+    async def process_turn(self, turn_ctx, new_message):
         text = (
             new_message.text_content or ""
         ).strip()
@@ -351,6 +361,10 @@ class OnboardingAgent(Agent):
 
             raise StopResponse()
 
+        if self.flow.stopped:
+            self.session.say(spoken_prompt(self.flow, self.state.language))
+            raise StopResponse()
+
         # Explicit review command.
         if command in REVIEW_COMMANDS:
 
@@ -371,45 +385,57 @@ class OnboardingAgent(Agent):
                 turn_ctx,
             )
 
-            self.confirm_profile()
+            await self.confirm_profile()
 
             raise StopResponse()
 
-        # Any new conversation input invalidates
-        # an earlier profile review.
-        if manager.pending_confirmation:
-
-            manager.invalidate_review()
-
-            self.review_handle = None
-
-            turn_ctx.add_message(
-                role="system",
-                content=(
-                    "The previous profile review "
-                    "is no longer valid. Accept the "
-                    "user's latest information and "
-                    "ask them to say Review my "
-                    "profile again before confirming."
-                ),
-            )
-
-        # Store normal onboarding conversation.
+        reviewed = manager.pending_confirmation
+        manager.invalidate_review()
+        self.review_handle = None
         self.state.add_user_message(text)
+        language = detect_language(text, self.state.language)
+        await self.change_language(language, turn_ctx)
 
-        new_language = detect_language(
-            text,
-            self.state.language,
-        )
+        word = text.lower().strip(" .!?।,")
+        if word in {"pause", "pause onboarding", "pause for now", "अभी रुकिए", "थोड़ी देर रुकिए",
+                    "একটু থামুন", "আপাতত বিরতি", "পজ"}:
+            self.paused = True
+            self.session.say(message("pause", language))
+            raise StopResponse()
+        if word in {"resume", "continue", "फिर से शुरू करें", "आगे बढ़ें", "আবার শুরু করুন", "চালিয়ে যান"}:
+            self.paused = False
+            self.session.say(message("welcome", language) + " " + spoken_prompt(self.flow, language))
+            raise StopResponse()
+        if getattr(self, "paused", False) and word not in {"stop", "cancel", "stop onboarding", "रुकिए", "থামুন"}:
+            self.session.say(message("pause", language))
+            raise StopResponse()
 
-        await self.change_language(
-            new_language,
-            turn_ctx,
-        )
+        rephrase = command in {"rephrase", "please rephrase", "what do you mean", "repeat"}
+        self.flow.last_updates = []
+        if not rephrase and not self.flow.handle_control(text):
+            history = [self.flow.context(), {"role": "user", "text": text}]
+            try:
+                delta = await asyncio.to_thread(self.extractor.extract, history)
+                self.flow.apply(delta)
+            except Exception as error:
+                logger.error("Answer extraction failed: %s", type(error).__name__)
+                self.session.say(message("retry", language))
+                raise StopResponse()
 
-        logger.info(
-            "User turn completed: %s",
-            self.state.user_turns,
+        prompt = spoken_prompt(self.flow, language)
+        if reviewed and not self.flow.stopped and not rephrase:
+            prompt = message("review", language)
+        updates = getattr(self.flow, "last_updates", None)
+        if updates and not self.flow.stopped and not rephrase:
+            prompt = format_updates(updates) + prompt
+        if not rephrase:
+            self.session.say(prompt, allow_interruptions=True)
+            raise StopResponse()
+
+        turn_ctx.add_message(
+            role="system",
+            content=f"Translate or naturally rephrase ONLY this next line in "
+                    f"{get_language_name(language)}: {prompt}",
         )
 
     async def on_exit(self):
@@ -425,6 +451,109 @@ class OnboardingAgent(Agent):
         )
 
 
+class MatchmakingAgent(OnboardingAgent):
+    """Bind the confirmed export to the host identity, never to a spoken name."""
+    subject = None
+    prompts = {
+        "matching": "May I store and index this profile for matchmaking with other people "
+                    "and continue in English? Say yes or no.",
+    }
+
+    async def on_enter(self):
+        self.stage = "closed"
+        if self.subject:
+            from app.agent2.voice_transfer import enrolled
+            if await asyncio.to_thread(enrolled, self.subject):
+                await self.check_queue()
+                return
+        self.stage = "onboarding"
+        await super().on_enter()
+
+    async def check_queue(self):
+        from app.agent2.voice_transfer import ready
+        from app.matchmaking.interviews import WAIT
+        from agent2_voice import EnrichmentVoice
+        if await asyncio.to_thread(ready, self.subject):
+            self.stage = "closed"
+            self.session.update_agent(EnrichmentVoice(self.subject))
+        else:
+            self.stage = "waiting"
+            self.session.say(WAIT + " To clarify any deal-breakers, say edit preferences.")
+
+    def ask(self, stage):
+        self.stage = stage
+        self.prompt_handle = self.session.say(self.prompts[stage], allow_interruptions=False)
+
+    def stop_interview(self, line):
+        self.stage = "closed"
+        self.session.say(line)
+
+    async def process_turn(self, turn_ctx, new_message):
+        from app.agent2.conversation import command
+        word = command(new_message.text_content or "")
+        if self.stage == "closed":
+            raise StopResponse()
+        if self.stage == "waiting":
+            if word == "edit preferences":
+                from agent2_voice import EnrichmentVoice
+                self.stage = "closed"
+                self.session.update_agent(EnrichmentVoice(self.subject, editing=True))
+            elif word in ("stop", "pause", "cancel"):
+                self.stop_interview("You can return later to check for matches.")
+            else:
+                await self.check_queue()
+            raise StopResponse()
+        if self.stage == "onboarding":
+            try:
+                return await super().process_turn(turn_ctx, new_message)
+            finally:
+                if self.flow.stopped:
+                    self.stage = "closed"
+        handle = self.prompt_handle
+        if word in ("no", "stop", "cancel", "no thanks"):
+            self.stop_interview("I've stopped. I won't transfer this profile.")
+        elif not handle.done() or handle.interrupted or handle.exception() is not None:
+            self.ask(self.stage)
+        elif word not in ("yes", "yes please", "i agree"):
+            self.ask(self.stage)
+        elif self.stage == "matching":
+            from app.agent2.voice_transfer import import_confirmed
+            try:
+                self.subject = await asyncio.to_thread(import_confirmed, self.profile_manager, self.subject)
+                await self.check_queue()
+            except Exception:
+                logger.exception("Matchmaking handoff failed")
+                self.session.say("I couldn't finish the transfer. Your local export is saved.")
+                self.ask("matching")
+        raise StopResponse()
+
+    async def confirm_profile(self):
+        await super().confirm_profile()
+        if self.profile_manager.finalized:
+            if getattr(self, "progress", None):
+                await asyncio.to_thread(self.progress.clear)
+            from app.agent2.voice_transfer import import_confirmed
+            try:
+                self.subject = await asyncio.to_thread(import_confirmed, self.profile_manager, self.subject)
+            except Exception:
+                logger.exception("Profile database save failed")
+                self.stop_interview("Your local profile is exported, but I couldn't save it to the database.")
+                return
+            age = self.flow.draft["profile"]["age"]
+            if type(age) is int and 18 <= age <= 120:
+                self.stop_interview(
+                    "Your profile is saved in the database. We'll notify you when a match is ready for Agent 2."
+                )
+            else:
+                self.stop_interview(
+                    "Your profile is saved in the database. A self-reported adult age is required for matchmaking."
+                )
+
+
+class VoiceDemoAgent(MatchmakingAgent):
+    """One fresh synthetic caller per demo run."""
+
+
 server = AgentServer()
 
 
@@ -435,7 +564,23 @@ async def entrypoint(ctx: JobContext):
         "Starting voice onboarding session"
     )
 
-    agent = OnboardingAgent()
+    options = room_io.RoomOptions()
+    if "console" in sys.argv[1:] or cli.AgentsConsole.get_instance().enabled:
+        identity = "console:" + os.getenv("SIMRAN_CONSOLE_USER", "local")
+    else:
+        participant = await ctx.wait_for_participant()
+        options = room_io.RoomOptions(participant_identity=participant.identity)
+        identity = "livekit:" + participant.identity
+
+    if identity.startswith("console:") and os.getenv("SIMRAN_VOICE_DEMO") == "1":
+        agent = VoiceDemoAgent()
+    else:
+        if identity == "console:local" and not os.getenv("SIMRAN_CONSOLE_USER"):
+            from uuid import uuid4
+            identity = "console:" + uuid4().hex
+            logger.info("Return with SIMRAN_CONSOLE_USER=%s", identity.split(":")[1])
+        agent = MatchmakingAgent(Progress(identity))
+        agent.subject = identity
 
     session = AgentSession(
         vad=silero.VAD.load(
@@ -502,6 +647,7 @@ async def entrypoint(ctx: JobContext):
 
     await session.start(
         room=ctx.room,
+        room_options=options,
         agent=agent,
     )
 

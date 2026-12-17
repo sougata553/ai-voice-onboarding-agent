@@ -133,6 +133,8 @@ class TestExportSafety(unittest.TestCase):
         manager = ProfileManager()
 
         draft = empty_profile()
+        draft["profile"]["age"] = 25
+        draft["evidence"]["age"] = "25"
 
         draft["profile"]["location"] = "Delhi"
 
@@ -153,6 +155,8 @@ class TestExportSafety(unittest.TestCase):
         manager = ProfileManager()
 
         draft = empty_profile()
+        draft["profile"]["age"] = 25
+        draft["evidence"]["age"] = "25"
 
         draft["profile"]["location"] = "Mumbai"
 

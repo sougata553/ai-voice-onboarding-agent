@@ -28,7 +28,12 @@ def validate_profile(profile: dict) -> list[str]:
         allowed = spec.get("allowed_values")
 
         # Validate string fields
-        if field_type == "string":
+        if field == "address":
+            errors.append("Exact addresses are excluded")
+        elif field_type == "integer":
+            if type(value) is not int or not spec["min"] <= value <= spec["max"]:
+                errors.append(f"{field}: expected {spec['min']} to {spec['max']}")
+        elif field_type == "string":
 
             if not isinstance(value, str):
                 errors.append(
@@ -42,7 +47,7 @@ def validate_profile(profile: dict) -> list[str]:
                 )
                 continue
 
-            if allowed and value not in allowed:
+            if allowed and value.lower() not in {opt.lower() for opt in allowed}:
                 errors.append(
                     f"{field}: invalid value {value!r}"
                 )
@@ -90,4 +95,7 @@ def validate_profile(profile: dict) -> list[str]:
 
                 seen.add(item)
 
+    low, high = profile.get("preferredAgeMin"), profile.get("preferredAgeMax")
+    if type(low) is int and type(high) is int and low > high:
+        errors.append("Preferred age minimum exceeds maximum")
     return errors

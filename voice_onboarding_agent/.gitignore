@@ -15,3 +15,4 @@ logs/
 .coverage
 
 *_backup.py
+.progress/

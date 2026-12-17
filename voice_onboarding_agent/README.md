@@ -1,3 +1,7 @@
+## Two-stage matchmaking
+
+Use [the two-user voice walkthrough](docs/agent2/README.md) for the current workflow. Run agent.py console with a different SIMRAN_CONSOLE_USER for each caller. After export and a separate opt-in, the worker stores the profile and checks for preliminary matches. Returning users resume with the same ID. Final recommendations require both users to confirm their private interviews.
+
 
 # AI Voice Onboarding Agent
 
@@ -222,3 +226,31 @@ See:
 - docs/INTEGRATION_GUIDE.md
 - docs/TEST_REPORT.md
 - docs/sample_profile.json
+
+## Resume an interrupted conversation
+
+Simran saves the current draft, evidence, question status and language after
+each turn in `.progress/drafts.sqlite3`. Disconnecting or closing the console
+preserves progress for 24 hours after the last saved turn. Expired rows are
+removed on the next load. Saying "stop" or "cancel" discards the draft.
+Successful export also clears it. After reconnecting, a previous review
+cannot authorize export. Say "Review my profile" again before confirming.
+
+For a console test, use the same local test identifier on both runs.
+
+```powershell
+$env:SIMRAN_CONSOLE_USER = "demo-one"
+python agent.py console
+```
+
+Choose a language, answer several questions, wait for the next question,
+then press Ctrl+C and run the same command again. Use a different identifier
+for each tester. Without it, the worker assigns a fresh ID and logs it for later use.
+
+For LiveKit, use private one-on-one rooms and issue the same unique,
+authenticated participant identity for each returning account. Use one
+active session per identity and the same persistent storage across restarts.
+Random identities cannot resume. Reused identities can expose another
+person's draft. The local SQLite file contains unencrypted personal data.
+Restrict access to the service account and keep it off shared workstations.
+

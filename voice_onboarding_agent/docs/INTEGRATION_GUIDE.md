@@ -1,160 +1,94 @@
-
-# Voice Agent Integration Guide
+# Voice Agent Mobile & Backend Integration Guide
 
 ## 1. Overview
 
-The voice agent is a standalone Python
-application responsible for conversational
-onboarding and structured profile extraction.
+This repository provides a standalone two-stage Python voice AI service built on **LiveKit Agents**, **Sarvam AI** (`saaras:v4` STT, `sarvam-105b-conversations` LLM, `bulbul:v4-flash` TTS), and **Silero VAD**:
 
-The existing matchmaking application is
-responsible for authentication, application
-UI, database operations and user management.
+- **Agent 1 (`agent.py`)**: Voice onboarding (23 structured questions in English, Hindi, or Bengali), spoken profile review, explicit `"Confirm my profile"`, JSON export, and database ingestion. Once confirmed, the Agent 1 session closes completely.
+- **Agent 2 (`agent2_voice.py`, `agent_name="simran-enrichment"`)**: Separate, independent voice interview session for users who pass preliminary matchmaking (`score >= 60/100`). Asks personalized emotional, psychological, values, future, and optional political compatibility questions privately, then computes final compatibility and opens a shared match room.
 
-## 2. Existing Application Stack
+Your mobile app (Flutter) and application backend (Node.js / Express + JWT) handle authentication, LiveKit token generation, push notifications, and chat/call UI.
 
-- Flutter frontend
-- Node.js 20
-- Express 4
-- MongoDB and Mongoose
-- JWT authentication
+---
 
-## 3. Agent Responsibilities
+## 2. Running the Python Voice Workers
 
-- Receive audio through LiveKit
-- Recognize user speech
-- Generate conversational responses
-- Convert AI responses into audio
-- Maintain session-specific context
-- Extract structured profile information
-- Validate extracted values
-- Request explicit user confirmation
-- Export confirmed JSON
+1. **Install dependencies:**
+   ```bash
+   python -m venv .venv
+   # Windows: .venv\Scripts\activate
+   # Linux/macOS: source .venv/bin/activate
+   pip install -r requirements.txt -r requirements-agent2.txt
+   ```
+2. **Configure `.env` (copy from `.env.example`):**
+   - `LIVEKIT_URL`
+   - `LIVEKIT_API_KEY`
+   - `LIVEKIT_API_SECRET`
+   - `SARVAM_API_KEY`
+   - `AGENT2_DATABASE_URL` (SQLite path by default at `outputs/matchmaking.sqlite3`, or PostgreSQL + `pgvector` URL)
+   - Optional: `OPENAI_API_KEY` + `AGENT2_PROVIDER=openai` (defaults to `mock` hash embeddings if unset)
+3. **Initialize database tables (for PostgreSQL or fresh SQLite):**
+   ```bash
+   python -m app.agent2 migrate
+   ```
+4. **Start both LiveKit workers:**
+   ```bash
+   python agent.py start
+   python agent2_voice.py start
+   ```
 
-## 4. Integration Developer Responsibilities
+---
 
-- Authenticate users through the application
-- Generate secure LiveKit access tokens
-- Create or assign voice session rooms
-- Connect Flutter audio to LiveKit
-- Associate sessions with authenticated users
-- Receive finalized profile data
-- Validate data against the production schema
-- Persist approved fields into MongoDB
-- Provide profile review UI
-- Handle production security and privacy
+## 3. Identity Binding (Critical)
 
-## 5. Proposed Integration Flow
+Both `agent.py` and `agent2_voice.py` bind the session to the authenticated LiveKit participant identity:
+- `"livekit:" + participant.identity`
+- Your backend **must** issue LiveKit access tokens with `participant.identity` set to the user's stable, authenticated account ID (e.g. `user_123`).
+- Never derive user identity from spoken names.
 
-1. User signs in through the Flutter app.
+---
 
-2. Node.js authenticates the user.
+## 4. End-to-End Mobile Integration Flow
 
-3. Backend creates or assigns a LiveKit room
-   and returns an authorized access token.
+### Stage 1: Onboarding (Agent 1)
+1. User signs in on the Flutter app; backend authenticates via JWT.
+2. Backend creates a LiveKit room and returns a LiveKit token with `identity = "<userId>"`.
+3. Flutter connects to the LiveKit room; `agent.py` joins automatically.
+4. Agent 1 asks the 23 questions, handles skips/corrections/language switches, reads `"Review my profile"`, and exports on `"Confirm my profile"`.
+5. `MatchmakingAgent.confirm_profile()` saves the profile to the database (`profiles`, `consent`, `documents`), runs preliminary matchmaking (`shortlist`) for adults (`18–120`), and **closes the Agent 1 session**.
 
-4. Flutter connects to the LiveKit room.
+### Stage 2: Preliminary Match & Notification
+1. Whenever a new user finishes onboarding (or via a background job), `MatchmakingEngine.shortlist(uid)` queues eligible pairs (`score >= 60/100`) into the `interviews` table (`state = 'queued'`).
+2. Your backend checks whether a user has a queued or active interview via:
+   - Python helper: `app.agent2.voice_transfer.ready("livekit:<userId>")`
+   - Or SQL query: `SELECT 1 FROM interviews WHERE uid = 'livekit:<userId>' AND state NOT IN ('confirmed', 'declined')`
+3. When a match is queued, your backend sends a push notification to both users inviting them to their Agent 2 interview.
 
-5. The Python agent joins the assigned room.
+### Stage 3: Personalized Pair Interview (Agent 2)
+1. User taps the notification in Flutter.
+2. Backend creates a private LiveKit room and dispatches the **`simran-enrichment`** agent (`agent2_voice.py`) with the user's LiveKit token (`identity = "<userId>"`).
+3. Agent 2 announces *"A preliminary match is found!"* and asks the personalized psychological, emotional, values, future, and optional political questions.
+4. User reviews their answers and says `"yes"` to confirm.
+5. Once **both** users confirm, `MatchmakingEngine.recommend` calculates the final score (70% profile + up to 30% interview agreement). If `score >= 60/100`, it writes `recommendations` and creates an active row in `match_rooms`.
 
-6. The user completes voice onboarding.
+### Stage 4: Matched Users Start Talking
+- **Rooms & Messaging API (`app.agent2.service.Agent2`):**
+  - `agent.rooms()` → lists active match rooms (`roomId`, `peer`, `score`, `state`, `createdAt`).
+  - `agent.send_chat(room_id, body)` → stores a message in `match_messages` (membership-checked).
+  - `agent.chat_history(room_id)` → returns ordered messages (`id`, `roomId`, `sender`, `body`, `createdAt`).
+- **Voice/Video Call:** You can also use `roomId` as the LiveKit room name to connect both matched users directly in Flutter.
+- **CLI inspection:**
+  ```bash
+  python -m app.agent2 --user livekit:<userId> rooms
+  python -m app.agent2 --user livekit:<userId> send <roomId> "Hello!"
+  python -m app.agent2 --user livekit:<userId> messages <roomId>
+  ```
 
-7. The agent extracts and validates profile
-   information.
+---
 
-8. The user reviews and confirms the profile.
+## 5. Security Requirements
 
-9. The integration developer implements
-   a secure mechanism to transfer finalized
-   profile data to the Node.js backend.
-
-10. The backend validates and updates the
-    authenticated user's profile in MongoDB.
-
-Steps involving Flutter, Node.js, identity
-mapping and result transfer are proposed
-integration work and are not implemented
-by this standalone agent.
-
-## 6. Output Contract
-
-The agent exports a JSON object containing:
-
-status:
-    draft or finalized
-
-profile:
-    Structured matchmaking profile fields
-
-evidence:
-    Original user quotations supporting
-    extracted profile values
-
-skipped_fields:
-    Fields explicitly declined by the user
-
-needs_review:
-    Unresolved or invalid profile values
-
-session_id:
-    Unique agent session identifier
-
-confirmed_at:
-    UTC confirmation timestamp
-
-## 7. Missing Information
-
-Unanswered fields remain null.
-
-The backend must not automatically overwrite
-existing user information with null values
-without an explicit product decision.
-
-## 8. Profile Schema
-
-The integration developer must compare the
-prototype profile schema with the actual
-production Mongoose schema before saving.
-
-The standalone agent does not populate
-every field in the production application.
-
-Sensitive attributes must not be inferred.
-
-## 9. Data Transfer
-
-Current implementation:
-
-Confirmed data is written to a local
-JSON file on the machine running the agent.
-
-Future integration options:
-
-- Authenticated backend API
-- Secure internal event transport
-- Authorized result retrieval service
-
-The integration team must implement and
-secure the selected mechanism.
-
-## 10. Security Requirements
-
-- Keep LiveKit API secrets server-side.
-- Keep Sarvam API keys server-side.
-- Never expose credentials in Flutter.
-- Never trust a session ID as authentication.
-- Validate all incoming profile data.
-- Prevent cross-user session data leakage.
-- Define transcript retention policies.
-- Encrypt and restrict production storage.
-- Obtain appropriate user consent.
-
-## 11. Handover Boundary
-
-The standalone Python developer delivers
-the voice agent, extraction logic, validation,
-JSON output and technical documentation.
-
-Production application integration is
-outside the standalone agent scope.
-
+- Keep `LIVEKIT_API_SECRET`, `SARVAM_API_KEY`, and `OPENAI_API_KEY` strictly server-side; never embed them in Flutter.
+- Always generate LiveKit tokens on your authenticated Node.js backend with a stable `participant.identity`.
+- Never trust a spoken name or client-supplied session ID as authentication.
+- `app/rag/profile_ingestion.py` strips raw evidence quotes and `session_id` before database storage, and `app/rag/documents.py` filters RAG embeddings through an English allowlist (`VOCAB`) excluding names, locations, religion, and raw prose.

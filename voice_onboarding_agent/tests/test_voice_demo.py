@@ -1,3 +1,4 @@
+import asyncio
 import os
 import tempfile
 import unittest
@@ -75,10 +76,11 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
                 returning.subject = uid
                 await returning.on_enter()
                 returning.audio.update_agent.assert_called_once_with(uid)
-                self.assertIn("first date", respond(uid, "open conversation"))
-                for answer in ["coffee", "music", "daily texts", "same city", "listening",
-                               "playful banter", "quiet nights in", "a mix",
-                               "relaxing beaches", "early bird", "yes"]:
+                self.assertIn("overwhelmed", respond(uid, "open conversation"))
+                for answer in ["listening", "an apology", "daily texts", "same city",
+                           "protect solo time", "compromise",
+                           "talk it through", "consistent actions", "lifestyle pace",
+                           "shared views", "moderate", "yes"]:
                     respond(uid, answer)
             self.assertNotEqual(*ids)
             for uid in ids:
@@ -120,8 +122,7 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(caller.stage, "closed")
                 caller.audio.update_agent.assert_not_called()
                 with closing(Store(str(Path(folder)/"stops.db"))) as db:
-                    row = db.one("SELECT eligible FROM profiles WHERE uid=?", caller.subject)
-                    self.assertEqual(row, (0,))
+                    self.assertEqual(db.one("SELECT eligible FROM profiles WHERE uid=?", caller.subject), (0,))
 
             caller = Caller(folder)
             caller.subject = "console:adult"

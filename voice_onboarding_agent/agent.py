@@ -454,6 +454,7 @@ class OnboardingAgent(Agent):
 class MatchmakingAgent(OnboardingAgent):
     """Bind the confirmed export to the host identity, never to a spoken name."""
     subject = None
+    watcher = None
     prompts = {
         "matching": "May I store and index this profile for matchmaking with other people "
                     "and continue in English? Say yes or no.",
@@ -473,18 +474,37 @@ class MatchmakingAgent(OnboardingAgent):
         from app.agent2.voice_transfer import ready
         from app.matchmaking.interviews import WAIT
         from agent2_voice import EnrichmentVoice
-        if await asyncio.to_thread(ready, self.subject):
+        stage = self.stage
+        available = await asyncio.to_thread(ready, self.subject)
+        if self.stage != stage:
+            return
+        if available:
             self.stage = "closed"
             self.session.update_agent(EnrichmentVoice(self.subject))
         else:
             self.stage = "waiting"
             self.session.say(WAIT + " To clarify any deal-breakers, say edit preferences.")
 
+            if self.watcher is None:
+                from app.agent2.voice_transfer import watch_invitations
+                self.watcher = asyncio.create_task(watch_invitations(self.subject, self.notify))
+
+    async def notify(self):
+        if self.stage == "waiting":
+            await self.check_queue()
+
+    async def on_exit(self):
+        if self.watcher:
+            self.watcher.cancel()
+        await super().on_exit()
+
     def ask(self, stage):
         self.stage = stage
         self.prompt_handle = self.session.say(self.prompts[stage], allow_interruptions=False)
 
     def stop_interview(self, line):
+        if self.watcher:
+            self.watcher.cancel()
         self.stage = "closed"
         self.session.say(line)
 
@@ -542,12 +562,10 @@ class MatchmakingAgent(OnboardingAgent):
             age = self.flow.draft["profile"]["age"]
             if type(age) is int and 18 <= age <= 120:
                 self.stop_interview(
-                    "Your profile is saved in the database. We'll notify you when a match is ready for Agent 2."
+                    "Your profile is saved. When a preliminary match is ready, you'll be invited to a separate Agent 2 interview."
                 )
             else:
-                self.stop_interview(
-                    "Your profile is saved in the database. A self-reported adult age is required for matchmaking."
-                )
+                self.stop_interview("Your profile is saved. A self-reported adult age is required for matchmaking.")
 
 
 class VoiceDemoAgent(MatchmakingAgent):

@@ -96,10 +96,10 @@ async def main():
         for uid, user in users.items():
             assert not user.matches()
             print(uid, user.turn("open conversation"))
-            for answer in ("coffee", "music" if uid == "dev" else "books",
-                           "daily texts", "same city", "listening",
-                           "playful banter", "quality time", "a mix",
-                           "a balance", "early bird", "yes"):
+            for answer in ("space" if uid == "dev" else "listening", "an apology",
+                           "daily texts", "same city", "protect solo time", "compromise",
+                           "talk it through", "consistent actions", "lifestyle pace",
+                           "shared views", "moderate", "yes"):
                 print(answer, "->", user.turn(answer))
             assert db.one("SELECT state FROM interviews WHERE uid=?", uid)[0] == "confirmed"
         results = {}

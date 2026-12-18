@@ -66,9 +66,10 @@ class Agent2Tests(unittest.TestCase):
     def complete_pair(self):
         for user in (self.a, self.b):
             user.turn("open conversation")
-            for answer in ("coffee", "music", "daily texts", "same city", "listening",
-                           "playful banter", "quiet nights in", "a mix",
-                           "relaxing beaches", "early bird", "yes"):
+            for answer in ("listening", "an apology", "daily texts", "same city",
+                           "protect solo time", "compromise",
+                           "talk it through", "consistent actions", "lifestyle pace",
+                           "shared views", "moderate", "yes"):
                 user.turn(answer)
 
     def test_private(self):
@@ -296,9 +297,10 @@ class Agent2Tests(unittest.TestCase):
                     run("--user", uid, "consent", "yes", "yes")
                 self.assertEqual(json.loads(run("--user", "demo-a", "matches")), [])
                 for uid in ("demo-a", "demo-b"):
-                    for reply in ("open conversation", "coffee", "music", "calls", "same city", "space",
-                                  "dry wit", "small group hangouts", "spontaneous",
-                                  "exploring cities", "night owl", "yes"):
+                    for reply in ("open conversation", "space", "an apology", "calls", "same city",
+                           "protect solo time", "compromise",
+                           "talk it through", "consistent actions", "lifestyle pace",
+                           "shared views", "moderate", "yes"):
                         run("--user", uid, "turn", reply)
                 self.assertEqual(len(json.loads(run("--user", "demo-a", "matches"))), 1)
 
@@ -530,7 +532,7 @@ class VoiceConfirmationTests(unittest.IsolatedAsyncioTestCase):
     async def test_interrupted_review(self):
         import asyncio
         voice = SimpleNamespace(lock=asyncio.Lock(), last_speech=Mock(interrupted=True),
-                                subject="demo", session=Mock())
+                                subject="demo", session=Mock(), watcher=None, editing=False)
         with patch("agent2_voice.respond", return_value="Review again") as respond_mock:
             await EnrichmentVoice.speak(voice, "yes")
             self.assertEqual(respond_mock.call_args.args[1], "repeat")

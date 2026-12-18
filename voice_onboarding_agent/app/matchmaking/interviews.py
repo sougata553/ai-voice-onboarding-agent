@@ -78,33 +78,156 @@ ALIASES = {"a quiet cafe": "coffee", "a quiet café": "coffee", "a walk": "walk"
            "early": "early bird", "morning": "early bird", "night": "night owl",
            "between": "somewhere in between", "solo": "plenty of solo time", "balanced": "a balance",
            "book": "books", "movie": "movies", "film": "movies", "films": "movies",
-           "walking": "walk", "coffees": "coffee", "cafes": "coffee", "cafe": "coffee"}
+           "walking": "walk", "coffees": "coffee", "cafes": "coffee", "cafe": "coffee",
+           "apology": "an apology", "apologize": "an apology", "sorry": "an apology",
+           "talk it out": "a conversation", "discussion": "a conversation",
+           "changed": "changed behavior", "actions": "changed behavior", "change behavior": "changed behavior",
+           "protect": "protect solo time", "need space": "protect solo time",
+           "negotiate": "negotiate a routine", "routine": "negotiate a routine",
+           "include": "include them more", "include them": "include them more",
+           "family": "family approval", "parents": "family approval",
+           "autonomy": "couple autonomy", "couple": "couple autonomy", "us": "couple autonomy",
+           "middle ground": "compromise",
+           "shared": "shared views", "same views": "shared views", "agree": "shared views",
+           "debate": "welcome debate", "healthy debate": "welcome debate",
+           "avoid": "avoid politics", "no politics": "avoid politics",
+           "left": "progressive", "liberal": "progressive",
+           "center": "moderate", "centrist": "moderate",
+           "right": "conservative", "traditional": "conservative",
+           "other": "another outlook", "independent": "another outlook",
+           "reassurance": "lean in for reassurance", "lean in": "lean in for reassurance",
+           "alone": "process alone", "pull back": "process alone",
+           "talk through": "talk it through", "calmly": "talk it through",
+           "slowly": "slowly over time", "over time": "slowly over time",
+           "deep": "deep conversations", "conversations": "deep conversations",
+           "consistent": "consistent actions", "actions": "consistent actions",
+           "career": "career ambitions", "ambitions": "career ambitions",
+           "lifestyle": "lifestyle pace", "family plans": "family plans", "kids": "family plans"}
 WAIT = "No preliminary match yet. Say check again later. Your profile is saved."
 PENDING = "Your answers are confirmed. I'll wait for the other interview before matching."
 
 
+# Keep the original question bank for interviews already in progress.
+QUESTIONS.update({
+    "repair": ("After an argument, what helps you reconnect most, an apology, a conversation, or changed behavior?",
+               ("an apology", "a conversation", "changed behavior")),
+    "boundaries": ("If your partner wants more time together than you do, how would you handle it, protect solo time, negotiate a routine, or include them more?",
+                   ("protect solo time", "negotiate a routine", "include them more")),
+    "values": ("If family expectations clash with a decision you made together, what comes first, family approval, couple autonomy, or compromise?",
+               ("family approval", "couple autonomy", "compromise")),
+    "political fit": ("Optional for matching. When political views differ, do you need shared views, welcome debate, or prefer to avoid politics? Say skip to leave politics out.",
+                      ("shared views", "welcome debate", "avoid politics")),
+    "politics": ("Optional. Which outlook would you like stored for this comparison, progressive, moderate, conservative, or another outlook? Say skip to keep it private.",
+                 ("progressive", "moderate", "conservative", "another outlook")),
+    "attachment": ("When you're stressed in a relationship, do you tend to lean in for reassurance, process alone, or talk it through?",
+                   ("lean in for reassurance", "process alone", "talk it through")),
+    "trust": ("How do you build trust with someone new, slowly over time, through deep conversations, or through consistent actions?",
+              ("slowly over time", "deep conversations", "consistent actions")),
+    "future": ("When thinking about the next few years, what matters most to align on early, career ambitions, lifestyle pace, or family plans?",
+               ("career ambitions", "lifestyle pace", "family plans")),
+})
+
+
 def topics_for(a, b):
-    left, right = a[0], b[0]
-    topics = [
-        "first date", "conversation", "communication", "distance", "support",
-        "humor", "social energy", "planning", "travel", "mornings",
-    ]
-    if not tags(left.get("relationshipValues")) & tags(right.get("relationshipValues")):
-        topics[1] = "disagreements"
-    if left.get("workout") != right.get("workout"):
-        topics[0] = "weekends"
-    if left.get("personalityType") and right.get("personalityType") and (
-            set(left["personalityType"]) != set(right["personalityType"])):
-        topics[6] = "affection"
-    if (left.get("partnerLifestylePreferences") or "") != (right.get("partnerLifestylePreferences") or ""):
-        topics[7] = "pace"
-    if left.get("hobbies") and right.get("hobbies") and set(left["hobbies"]) != set(right["hobbies"]):
-        topics[8] = "independence"
-    if left.get("drinking") != right.get("drinking"):
-        topics[9] = "spontaneity"
-    if norm(left["location"]) != norm(right["location"]):
-        topics.insert(0, topics.pop(topics.index("distance")))
+    topics = ["support", "repair", "communication", "distance", "boundaries",
+              "values", "attachment", "trust", "future", "political fit", "politics"]
+    if norm(a[0]["location"]) != norm(b[0]["location"]):
+        topics.insert(0, topics.pop(3))
     return topics
+
+
+def personalized(topic, profile, answers):
+    values = tags(profile.get("relationshipValues"))
+    traits = [str(t).lower() for t in (profile.get("personalityType") or [])]
+    city = profile.get("location")
+    job = profile.get("profession")
+    hobbies = [str(h) for h in (profile.get("hobbies") or [])]
+
+    if topic == "support":
+        value = next((v for v in ("trust", "respect", "honesty", "loyalty", "kindness", "empathy") if v in values), None)
+        trait = next((t for t in ("introvert", "introverted", "calm", "extrovert", "extroverted", "curious", "creative") if t in traits), None)
+        bits = []
+        if value:
+            bits.append(f"you value {value}")
+        if trait:
+            bits.append(f"describe yourself as {trait}")
+        intro = f"Since {' and '.join(bits)}, " if bits else ""
+        context = f"after a hard day as a {job}" if job else "when you come home overwhelmed"
+        return f"{intro}imagine {context}. What helps you feel emotionally understood most, listening, advice, or space?"
+
+    if topic == "repair":
+        intro = {
+            "space": "Once you've had time alone to cool down, ",
+            "listening": "Once you feel heard, ",
+            "advice": "After talking through solutions, ",
+        }.get(answers.get("support"), "")
+        return intro + "what repairs a disagreement best for you, an apology, a conversation, or changed behavior?"
+
+    if topic == "distance":
+        if city:
+            return f"Since you're based in {city}, would you prefer the same city or are you open to long distance?"
+        return QUESTIONS[topic][0]
+
+    if topic == "communication":
+        if answers.get("distance") == "long distance":
+            return "Imagine living apart for months. What keeps emotional closeness strongest, daily texts, calls, or voice notes?"
+        if city:
+            return f"Even in {city}, between dates what keeps you feeling closest, daily texts, calls, or voice notes?"
+        return QUESTIONS[topic][0]
+
+    if topic == "boundaries":
+        parts = []
+        if answers.get("communication"):
+            parts.append(f"You chose {answers['communication']}")
+        if answers.get("support") == "space":
+            parts.append("you recharge with space")
+        if hobbies:
+            parts.append(f"you enjoy {hobbies[0].lower()}")
+        if parts:
+            lead = parts[0] + (" and " + " and ".join(parts[1:]) if len(parts) > 1 else "")
+            return f"{lead}. If your partner wants more time together than you do, how would you handle it, protect solo time, negotiate a routine, or include them more?"
+        return QUESTIONS[topic][0]
+
+    if topic == "values":
+        goal = norm(profile.get("lookingFor"))
+        faith = profile.get("religiousBeliefs")
+        if "long-term" in goal and faith:
+            return f"Thinking about a long-term relationship alongside your {faith.lower()} background, if family expectations clash with a decision you made together, what comes first, family approval, couple autonomy, or compromise?"
+        if "long-term" in goal:
+            return "Thinking about the long-term relationship you want, if family expectations clash with a decision you made together, what comes first, family approval, couple autonomy, or compromise?"
+        return QUESTIONS[topic][0]
+
+    if topic == "political fit":
+        if answers.get("values") == "couple autonomy":
+            return "Optional for matching. You prioritized couple autonomy—when political views differ, do you need shared views, welcome debate, or prefer to avoid politics? Say skip to leave politics out."
+        if "honesty" in values or "respect" in values:
+            return "Optional for matching. Since honesty and respect matter to you, when political views differ, do you need shared views, welcome debate, or prefer to avoid politics? Say skip to leave politics out."
+        return QUESTIONS[topic][0]
+
+    if topic == "politics":
+        fit = answers.get("political fit")
+        if fit == "shared views":
+            return "Optional. Since shared political views matter to you, which outlook fits you best, progressive, moderate, conservative, or another outlook? Say skip to keep it private."
+        if fit == "welcome debate":
+            return "Optional. Since you welcome political debate, which outlook reflects where you stand, progressive, moderate, conservative, or another outlook? Say skip to keep it private."
+        return QUESTIONS[topic][0]
+
+    if topic == "attachment":
+        if answers.get("support") == "space":
+            return "You mentioned needing space when overwhelmed. When relationship stress hits, do you tend to lean in for reassurance, process alone, or talk it through?"
+        return QUESTIONS[topic][0]
+
+    if topic == "trust":
+        if "trust" in values or "honesty" in values:
+            return "Since trust and honesty matter to you, how do you build trust with someone new, slowly over time, deep conversations, or consistent actions?"
+        return QUESTIONS[topic][0]
+
+    if topic == "future":
+        if job:
+            return f"Balancing your work as a {job} with a relationship, what matters most to align on early, career ambitions, lifestyle pace, or family plans?"
+        return QUESTIONS[topic][0]
+
+    return QUESTIONS[topic][0]
 
 
 def enqueue(db, uid, other, score, a, b):
@@ -128,6 +251,11 @@ def assess(db, uid, other, a, b):
     for topic in topics:
         if not x[topic] or not y[topic]:
             continue
+        if topic == "politics":
+            if "shared views" not in (x.get("political fit"), y.get("political fit")):
+                continue
+            if "another outlook" in (x[topic], y[topic]):
+                continue
         if topic == "distance":
             cities = [norm(p[0]["location"]) for p in (a, b)]
             if not all(cities):
@@ -141,9 +269,9 @@ def assess(db, uid, other, a, b):
 def report(results):
     if not results:
         return "No final recommendation right now."
-    return " ".join(
+    return "Your best available match. " + " ".join(
         f"Compatibility score {r['score']} out of 100. {r['explanation']} Match room {r['roomId']} is ready so you can start talking."
-        for r in results
+        for r in results[:1]
     )
 
 
@@ -239,11 +367,16 @@ def interview(agent, text):
         db.run("UPDATE interviews SET answers=?,state=?,updated=? WHERE uid=? AND other=?",
                json.dumps(answers), stage, now(), uid, other)
 
+    profile = json.loads(db.one("SELECT data FROM profiles WHERE uid=?", uid)[0])["profile"]
+
     def prompt():
         for topic in topics:
             if topic not in answers:
+                if topic == "politics" and answers.get("political fit") in (None, "avoid politics"):
+                    answers[topic] = None
+                    continue
                 save("asking")
-                return QUESTIONS[topic][0]
+                return personalized(topic, profile, answers)
         if not any(answers.values()):
             answers.clear()
             save("paused")
@@ -255,7 +388,8 @@ def interview(agent, text):
     if state == "queued" and cmd not in ("open conversation", "start", "resume", "matches", "check again", "repeat"):
         return "A new interview is ready. Say resume to begin."
     if state == "queued":
-        return f"I found a potential match. {len(topics)} questions, in English. You can skip or pause. " + prompt()
+        return (f"A preliminary match is found! I'll ask you up to {len(topics)} questions in English. "
+                "Your answers stay private for comparison, and you can say skip, pause, or decline. ") + prompt()
     if cmd == "decline":
         db.run("""UPDATE interviews SET state='declined',answers='{}'
                   WHERE (uid=? AND other=?) OR (uid=? AND other=?)""", uid, other, other, uid)
@@ -263,6 +397,8 @@ def interview(agent, text):
     if cmd in ("stop", "pause"):
         save("paused")
         return "Paused. Say resume when ready."
+    if cmd == "open conversation" and state in ("asking", "paused"):
+        return "A preliminary match is ready for you. Continuing your interview. " + prompt()
     if cmd in ("open conversation", "resume", "start", "repeat", "matches", "review", "check again"):
         return prompt()
     if state == "paused":
@@ -274,12 +410,20 @@ def interview(agent, text):
         key = cmd[7:]
         if key in answers:
             del answers[key]
+            if key == "political fit":
+                answers.pop("politics", None)
             return prompt()
         return "Say change followed by the topic, for example change communication."
     if state == "review":
         if cmd in YES | {"confirm preferences", "confirm preference"}:
             save("confirmed")
             peer = db.one("SELECT state FROM interviews WHERE uid=? AND other=?", other, uid)
+            more = db.one("SELECT 1 FROM interviews WHERE uid=? AND state='queued'", uid)
+            if more:
+                if peer and peer[0] == "confirmed":
+                    engine.recommend(other)
+                    engine.recommend(uid)
+                return "Saved. Another preliminary match is ready. " + interview(agent, "resume")
             if not peer or peer[0] != "confirmed":
                 return PENDING
             engine.recommend(other)
@@ -288,12 +432,15 @@ def interview(agent, text):
             return "Say change followed by the topic or say discard to start again."
         return prompt()
     topic = next(k for k in topics if k not in answers)
-    question, choices = QUESTIONS[topic]
+    question, choices = personalized(topic, profile, answers), QUESTIONS[topic][1]
     if cmd in ("skip", "no preference", "any", "either", "anything", "whatever",
                "doesn't matter", "doesnt matter", "don't mind", "dont mind"):
         answers[topic] = None
     else:
-        value = _match_choice(cmd, text, choices)
+        if topic in ("politics", "political fit"):
+            value = cmd.removeprefix("i am ").removeprefix("i prefer ")
+        else:
+            value = _match_choice(cmd, text, choices)
         if value in choices:
             answers[topic] = value
         else:

@@ -1,6 +1,5 @@
 import json
 import uuid
-from heapq import nlargest
 from collections import Counter
 
 from app.database.connection import now
@@ -175,7 +174,7 @@ class MatchmakingEngine:
 
     def shortlist(self, uid):
         from app.matchmaking.interviews import enqueue
-        eligible = nlargest(5, self.preliminary(uid), key=lambda r: r[3] * (1 + r[4]))
+        eligible = self.preliminary(uid)
         for key, a, b, score, *_ in eligible:
             if score >= MIN_SCORE:
                 enqueue(self.db, uid, key, score, a, b)
@@ -208,7 +207,7 @@ class MatchmakingEngine:
             result = dict(recommendationId=token, roomId=room_id, score=rounded_score,
                           coverage=round(coverage, 3), confidence="limited" if coverage < .6 else "moderate",
                           explanation="Alignment on " + ", ".join(reasons[:3]) + ".")
-            ranked.append((score * (.5 + .5*coverage), key, result, dict(forward=x, reverse=y, preliminary=base, compared=count, final=score)))
+            ranked.append((score, key, result, dict(forward=x, reverse=y, preliminary=base, compared=count, final=score)))
         output = []
         for _, key, item, details in sorted(ranked, reverse=True)[:max(0, min(20, limit))]:
             db.run("INSERT INTO compatibility VALUES(?,?,?)", uid, key, json.dumps(details))

@@ -19,7 +19,8 @@ def main():
             print(agent.preference_turn(text))
     for user in ("demo-b", "demo-a"):
         agent = Agent2(db, user, EmbeddingService("mock", dimensions=512))
-        for text in ("open conversation", "coffee", "music", "daily calls", "same city", "listening", "yes"):
+        for text in ("open conversation", "listening", "an apology", "calls", "same city",
+                     "protect solo time", "compromise", "skip", "yes"):
             print(agent.turn(text))
     for name, data in [("enriched", agent.context()["preferences"]), ("matches", agent.matches())]:
         print(json.dumps(data, indent=2))

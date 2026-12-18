@@ -39,3 +39,22 @@ def ready(subject):
         user = Agent2(db, subject)
         user._matcher.shortlist(subject)
         return bool(db.one("SELECT 1 FROM interviews WHERE uid=? AND state<>'declined'", subject))
+
+
+async def watch_invitations(subject, notify):
+    """Poll only durable invitations, without running a candidate search."""
+    import asyncio
+    import logging
+
+    def invited():
+        with closing(Store()) as db:
+            return db.one("SELECT 1 FROM interviews WHERE uid=? AND state='queued'", subject)
+
+    while True:
+        await asyncio.sleep(5)
+        try:
+            if await asyncio.to_thread(invited):
+                await notify()
+                return
+        except Exception:
+            logging.exception("Interview notification failed")

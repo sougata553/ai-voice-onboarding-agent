@@ -37,6 +37,7 @@ class EnrichmentVoice(Agent):
         self.editing = editing
         self.lock = asyncio.Lock()
         self.last_speech = None
+        self.watcher = None
         super().__init__(
             instructions="Speak only the supplied enrichment question.",
             stt=sarvam.STT(language="unknown", model=os.getenv("SARVAM_STT_MODEL", "saaras:v4"),
@@ -64,7 +65,22 @@ class EnrichmentVoice(Agent):
             except Exception:
                 line = "I couldn't complete that request. Please try again."
             if line:
+                from app.matchmaking.interviews import PENDING, WAIT
+                from app.agent2.voice_transfer import watch_invitations
+                if self.watcher and self.watcher is not asyncio.current_task():
+                    self.watcher.cancel()
+                self.watcher = None
+                if not self.editing and (line in (PENDING, WAIT) or line.startswith(
+                        ("Both interviews", "Your best available", "I've closed", "No final"))):
+                    self.watcher = asyncio.create_task(watch_invitations(self.subject, self.notify))
                 self.last_speech = self.session.say(line, allow_interruptions=True)
+
+    async def notify(self):
+        await self.speak("resume")
+
+    async def on_exit(self):
+        if self.watcher:
+            self.watcher.cancel()
 
     async def on_enter(self):
         if getattr(self, "editing", False):

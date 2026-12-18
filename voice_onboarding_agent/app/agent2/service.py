@@ -59,6 +59,9 @@ class Agent2:
             self.db.invalidate(self.uid)
             refresh(self.db, self.uid, self.service)
 
+            if active:
+                self._matcher.shortlist(self.uid)
+
     def delete(self):
         with self.db.transaction(self.uid):
             self.db.run("DELETE FROM profiles WHERE uid=?", self.uid)

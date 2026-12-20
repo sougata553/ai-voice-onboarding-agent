@@ -2,10 +2,11 @@
 
 ## 1. Overview
 
-This repository provides a standalone two-stage Python voice AI service built on **LiveKit Agents**, **Sarvam AI** (`saaras:v4` STT, `sarvam-105b-conversations` LLM, `bulbul:v4-flash` TTS), and **Silero VAD**:
+This repository provides a standalone three-stage Python voice AI service built on **LiveKit Agents**, **Sarvam AI** (`saaras:v4` STT, `sarvam-105b-conversations` LLM, `bulbul:v4-flash` TTS), and **Silero VAD**:
 
 - **Agent 1 (`agent.py`)**: Voice onboarding (23 structured questions in English, Hindi, or Bengali), spoken profile review, explicit `"Confirm my profile"`, JSON export, and database ingestion. Once confirmed, the Agent 1 session closes completely.
 - **Agent 2 (`agent2_voice.py`, `agent_name="simran-enrichment"`)**: Separate, independent voice interview session for users who pass preliminary matchmaking (`score >= 60/100`). Asks personalized emotional, psychological, values, future, and optional political compatibility questions privately, then computes final compatibility and opens a shared match room.
+- **Agent 3 (`agent3_voice.py`, `agent_name="simran-coach"`)**: Post-match connection & date coach. Delivers a warm match reveal (*"Why you matched"*), auto-seeded icebreaker, optional 3-question guided voice warm-up, tailored first-date idea, and post-match feedback loop that closes non-clicking rooms and re-shortlists future matches.
 
 Your mobile app (Flutter) and application backend (Node.js / Express + JWT) handle authentication, LiveKit token generation, push notifications, and chat/call UI.
 
@@ -31,10 +32,11 @@ Your mobile app (Flutter) and application backend (Node.js / Express + JWT) hand
    ```bash
    python -m app.agent2 migrate
    ```
-4. **Start both LiveKit workers:**
+4. **Start all three LiveKit workers:**
    ```bash
    python agent.py start
    python agent2_voice.py start
+   python agent3_voice.py start
    ```
 
 ---
@@ -71,17 +73,26 @@ Both `agent.py` and `agent2_voice.py` bind the session to the authenticated Live
 4. User reviews their answers and says `"yes"` to confirm.
 5. Once **both** users confirm, `MatchmakingEngine.recommend` calculates the final score (70% profile + up to 30% interview agreement). If `score >= 60/100`, it writes `recommendations` and creates an active row in `match_rooms`.
 
-### Stage 4: Matched Users Start Talking
-- **Rooms & Messaging API (`app.agent2.service.Agent2`):**
-  - `agent.rooms()` → lists active match rooms (`roomId`, `peer`, `score`, `state`, `createdAt`).
+### Stage 4: Matched Users Start Talking & Agent 3 Coaching
+- **Rooms, Reveal & Icebreaker (`app.agent2.service.Agent2`):**
+  - `agent.rooms()` → lists active match rooms including `roomId`, `peer`, `score`, `state`, `createdAt`, `reveal`, `icebreaker`, and `dateIdea` (automatically generated when the match is finalized).
   - `agent.send_chat(room_id, body)` → stores a message in `match_messages` (membership-checked).
   - `agent.chat_history(room_id)` → returns ordered messages (`id`, `roomId`, `sender`, `body`, `createdAt`).
+- **Agent 3 Post-Match Voice Coach (`agent3_voice.py`, `agent_name="simran-coach"`):**
+  - Dispatch `simran-coach` into a LiveKit room (set `SIMRAN_MATCH_ROOM=<roomId>` or let it resolve the user's latest active match room) for:
+    - **Warm Match Reveal & Icebreaker** (`open conversation` / `reveal`)
+    - **Optional 3-Question Guided Voice Warm-Up** (`warm up`)
+    - **First-Date Idea** (`date idea`)
+    - **Post-Match Check-In & Feedback Loop** (`check in` → `great`, `okay`, or `not clicking` + reason, which closes the room, saves feedback to `match_feedback` & `memories`, refreshes RAG vectors, and runs `shortlist()` for the next match)
+    - **Step Out for Private Chat** (`start talking` / `leave`)
 - **Voice/Video Call:** You can also use `roomId` as the LiveKit room name to connect both matched users directly in Flutter.
 - **CLI inspection:**
   ```bash
   python -m app.agent2 --user livekit:<userId> rooms
   python -m app.agent2 --user livekit:<userId> send <roomId> "Hello!"
   python -m app.agent2 --user livekit:<userId> messages <roomId>
+  python -m app.agent2 --user livekit:<userId> coach <roomId> "warm up"
+  python -m app.agent2 --user livekit:<userId> feedback <roomId> not_clicking "no spark"
   ```
 
 ---

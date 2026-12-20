@@ -73,3 +73,19 @@ CREATE TABLE IF NOT EXISTS match_messages (
  created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS match_messages_room ON match_messages(room_id, created_at);
+
+CREATE TABLE IF NOT EXISTS match_icebreakers (
+ room_id TEXT PRIMARY KEY REFERENCES match_rooms ON DELETE CASCADE,
+ reveal TEXT NOT NULL,
+ icebreaker TEXT NOT NULL,
+ date_idea TEXT NOT NULL,
+ created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS match_feedback (
+ uid TEXT NOT NULL REFERENCES profiles ON DELETE CASCADE,
+ room_id TEXT NOT NULL REFERENCES match_rooms ON DELETE CASCADE,
+ sentiment TEXT NOT NULL,
+ reason TEXT,
+ updated_at TEXT NOT NULL,
+ PRIMARY KEY(uid, room_id)
+);

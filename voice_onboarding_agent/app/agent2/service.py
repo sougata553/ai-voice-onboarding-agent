@@ -87,8 +87,10 @@ class Agent2:
 
     def rooms(self):
         rows = self.db.run(
-            """SELECT room_id,user_a,user_b,score,state,created_at FROM match_rooms
-               WHERE (user_a=? OR user_b=?) AND state='active' ORDER BY created_at DESC""",
+            """SELECT r.room_id,r.user_a,r.user_b,r.score,r.state,r.created_at,
+                      i.reveal,i.icebreaker,i.date_idea
+               FROM match_rooms r LEFT JOIN match_icebreakers i USING(room_id)
+               WHERE (r.user_a=? OR r.user_b=?) AND r.state='active' ORDER BY r.created_at DESC""",
             self.uid, self.uid,
         )
         return [
@@ -98,8 +100,11 @@ class Agent2:
                 score=score,
                 state=state,
                 createdAt=created_at,
+                reveal=reveal,
+                icebreaker=icebreaker,
+                dateIdea=date_idea,
             )
-            for room_id, user_a, user_b, score, state, created_at in rows
+            for room_id, user_a, user_b, score, state, created_at, reveal, icebreaker, date_idea in rows
         ]
 
     def send_chat(self, room_id, body):

@@ -180,6 +180,7 @@ class MatchmakingEngine:
                 enqueue(self.db, uid, key, score, a, b)
 
     def recommend(self, uid, limit=5):
+        from app.agent3.coach import prepare_room
         from app.matchmaking.interviews import assess
         db = self.db
         for table in ("compatibility", "recommendations"):
@@ -203,10 +204,12 @@ class MatchmakingEngine:
             db.run("""INSERT INTO match_rooms(room_id,user_a,user_b,score,state,created_at)
                       VALUES(?,?,?,?,'active',?) ON CONFLICT(user_a,user_b) DO UPDATE SET score=excluded.score""",
                    room_id, user_a, user_b, rounded_score, now())
+            coach = prepare_room(db, room_id, user_a, user_b)
             token = uuid.uuid4().hex
             result = dict(recommendationId=token, roomId=room_id, score=rounded_score,
                           coverage=round(coverage, 3), confidence="limited" if coverage < .6 else "moderate",
-                          explanation="Alignment on " + ", ".join(reasons[:3]) + ".")
+                          explanation="Alignment on " + ", ".join(reasons[:3]) + ".",
+                          reveal=coach["reveal"], icebreaker=coach["icebreaker"], dateIdea=coach["dateIdea"])
             ranked.append((score, key, result, dict(forward=x, reverse=y, preliminary=base, compared=count, final=score)))
         output = []
         for _, key, item, details in sorted(ranked, reverse=True)[:max(0, min(20, limit))]:

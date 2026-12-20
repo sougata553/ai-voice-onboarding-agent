@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from dotenv import load_dotenv
 from app.agent2.service import Agent2
+from app.agent3.coach import Agent3
 from app.database.connection import Store
 
 
@@ -13,7 +14,7 @@ def main():
     parser.add_argument("--user")
     parser.add_argument("action", choices=["migrate", "import", "consent", "context",
                                           "chat", "matches", "rooms", "send", "messages",
-                                          "block", "delete", "turn", "preference"])
+                                          "coach", "feedback", "block", "delete", "turn", "preference"])
     parser.add_argument("args", nargs="*")
     opts = parser.parse_args()
     args = opts.args
@@ -42,6 +43,10 @@ def execute(db, parser, opts, args):
         print(json.dumps(agent.send_chat(args[0], " ".join(args[1:])), indent=2))
     elif opts.action == "messages" and len(args) == 1:
         print(json.dumps(agent.chat_history(args[0]), indent=2))
+    elif opts.action == "coach" and len(args) >= 2:
+        print(Agent3(db, opts.user).turn(args[0], " ".join(args[1:])))
+    elif opts.action == "feedback" and len(args) >= 2:
+        print(json.dumps(Agent3(db, opts.user).submit_feedback(args[0], args[1], " ".join(args[2:]) or None), indent=2))
     elif opts.action == "preference":
         print(agent.preference_turn(" ".join(args)))
     elif opts.action == "turn":
